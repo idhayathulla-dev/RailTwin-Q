@@ -1,6 +1,9 @@
 import os
 import json
+import re
 import time
+
+_EMBEDDED_STATE_RE = re.compile(r"const EMBEDDED_STATE\s*=\s*\{.*?\};")
 
 class FrontendGenerator:
     @staticmethod
@@ -290,6 +293,21 @@ class FrontendGenerator:
             }
         }
         return live_state
+
+    @classmethod
+    def _update_embedded_state(cls, page_paths: list, state_json: str) -> None:
+        """Update EMBEDDED_STATE JSON inside each existing static dashboard page."""
+        replacement = f"const EMBEDDED_STATE = {state_json};"
+        for page_path in page_paths:
+            if not os.path.exists(page_path):
+                continue
+            try:
+                with open(page_path, "r", encoding="utf-8") as f:
+                    content = f.read()
+                updated = _EMBEDDED_STATE_RE.sub(lambda _: replacement, content)
+                cls._safe_write(page_path, updated)
+            except Exception as ex:
+                print(f"Error updating {os.path.basename(page_path)} state: {ex}")
 
     @classmethod
     def generate_pages(cls, network, tick: int, sim_time_str: str, active_events: list, preds_delay: list, preds_congestion: dict, preds_propagation: dict, control_orchestrator, simulation_history: list = None) -> dict:
@@ -3163,71 +3181,17 @@ x4   0.00  0.00  0.00 -0.12</pre>
 </html>"""
         cls._safe_write("frontend/operations.html", ops_html)
 
-        # Read and update optimization.html with dynamic EMBEDDED_STATE
-        try:
-            if os.path.exists("frontend/optimization.html"):
-                with open("frontend/optimization.html", "r", encoding="utf-8") as f:
-                    opt_content = f.read()
-                import re
-                opt_content_new = re.sub(r"const EMBEDDED_STATE\s*=\s*\{.*?\};", f"const EMBEDDED_STATE = {state_json};", opt_content)
-                cls._safe_write("frontend/optimization.html", opt_content_new)
-        except Exception as ex:
-            print(f"Error updating optimization.html state: {ex}")
-
-        # Read and update network.html with dynamic EMBEDDED_STATE
-        try:
-            if os.path.exists("frontend/network.html"):
-                with open("frontend/network.html", "r", encoding="utf-8") as f:
-                    net_content = f.read()
-                import re
-                net_content_new = re.sub(r"const EMBEDDED_STATE\s*=\s*\{.*?\};", f"const EMBEDDED_STATE = {state_json};", net_content)
-                cls._safe_write("frontend/network.html", net_content_new)
-        except Exception as ex:
-            print(f"Error updating network.html state: {ex}")
-
-        # Update quantum-optimizer.html with dynamic EMBEDDED_STATE
-        try:
-            if os.path.exists("frontend/quantum-optimizer.html"):
-                with open("frontend/quantum-optimizer.html", "r", encoding="utf-8") as f:
-                    content_htm = f.read()
-                import re
-                content_htm_new = re.sub(r"const EMBEDDED_STATE\s*=\s*\{.*?\};", f"const EMBEDDED_STATE = {state_json};", content_htm)
-                cls._safe_write("frontend/quantum-optimizer.html", content_htm_new)
-        except Exception as ex:
-            print(f"Error updating quantum-optimizer.html: {ex}")
-
-        # Update traceability.html with dynamic EMBEDDED_STATE
-        try:
-            if os.path.exists("frontend/traceability.html"):
-                with open("frontend/traceability.html", "r", encoding="utf-8") as f:
-                    content_htm = f.read()
-                import re
-                content_htm_new = re.sub(r"const EMBEDDED_STATE\s*=\s*\{.*?\};", f"const EMBEDDED_STATE = {state_json};", content_htm)
-                cls._safe_write("frontend/traceability.html", content_htm_new)
-        except Exception as ex:
-            print(f"Error updating traceability.html: {ex}")
-
-        # Update benchmarks.html with dynamic EMBEDDED_STATE
-        try:
-            if os.path.exists("frontend/benchmarks.html"):
-                with open("frontend/benchmarks.html", "r", encoding="utf-8") as f:
-                    content_htm = f.read()
-                import re
-                content_htm_new = re.sub(r"const EMBEDDED_STATE\s*=\s*\{.*?\};", f"const EMBEDDED_STATE = {state_json};", content_htm)
-                cls._safe_write("frontend/benchmarks.html", content_htm_new)
-        except Exception as ex:
-            print(f"Error updating benchmarks.html: {ex}")
-
-        # Update advantage.html with dynamic EMBEDDED_STATE
-        try:
-            if os.path.exists("frontend/advantage.html"):
-                with open("frontend/advantage.html", "r", encoding="utf-8") as f:
-                    content_htm = f.read()
-                import re
-                content_htm_new = re.sub(r"const EMBEDDED_STATE\s*=\s*\{.*?\};", f"const EMBEDDED_STATE = {state_json};", content_htm)
-                cls._safe_write("frontend/advantage.html", content_htm_new)
-        except Exception as ex:
-            print(f"Error updating advantage.html: {ex}")
+        cls._update_embedded_state(
+            [
+                "frontend/optimization.html",
+                "frontend/network.html",
+                "frontend/quantum-optimizer.html",
+                "frontend/traceability.html",
+                "frontend/benchmarks.html",
+                "frontend/advantage.html",
+            ],
+            state_json,
+        )
 
         # judge_demo.html redirects to the unified operations.html (all content is there now)
         judge_redirect = "<!DOCTYPE html>\n<html lang='en'><head><meta charset='utf-8'><meta http-equiv='refresh' content='0; url=operations.html'><title>RailTwin-Q | Judge Console</title></head><body><p>Redirecting to <a href='operations.html'>Operations Center (Judge Demo)</a>...</p></body></html>"
