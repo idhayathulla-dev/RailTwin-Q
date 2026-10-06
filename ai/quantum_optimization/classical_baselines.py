@@ -1,4 +1,3 @@
-import itertools
 import random
 import time
 import numpy as np
@@ -8,13 +7,14 @@ class ClassicalBaselines:
     def evaluate_qubo(bitstring: list, qubo_matrix: dict) -> float:
         """
         Evaluates the QUBO energy objective for a given binary bitstring.
+        Skips zero-bit terms to avoid redundant floating-point multiplications.
         """
         energy = 0.0
         for (i, j), val in qubo_matrix.items():
-            if i == j:
-                energy += val * bitstring[i]
-            else:
-                energy += val * bitstring[i] * bitstring[j]
+            if not bitstring[i]:
+                continue
+            if i == j or bitstring[j]:
+                energy += val
         return float(energy)
 
     @classmethod
