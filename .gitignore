@@ -21,6 +21,7 @@ temp_auto_push.bat
 
 # IDE configurations
 .idea/
+.vscode/
 *.suo
 *.ntvs*
 *.njsproj
@@ -28,3 +29,6 @@ temp_auto_push.bat
 *.sw?
 .gitignore
 branch_structure.json
+
+# Scratch / one-off scripts
+scratch/
