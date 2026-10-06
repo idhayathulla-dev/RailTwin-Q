@@ -5,14 +5,12 @@ from ai.adaptive_control.event_detector import EventDetector
 from ai.adaptive_control.intervention_manager import InterventionManager
 from ai.adaptive_control.trigger_engine import TriggerEngine
 from ai.adaptive_control.receding_horizon import RecedingHorizonManager
-from ai.adaptive_control.warm_start import WarmStartManager
 from ai.adaptive_control.stability_manager import StabilityManager
 from ai.adaptive_control.action_executor import ActionExecutor
 from ai.adaptive_control.feedback_engine import FeedbackEngine
 from ai.adaptive_control.recovery_monitor import RecoveryMonitor
 from ai.adaptive_control.adaptive_controller import AdaptiveController
 from ai.adaptive_control.control_report_generator import ControlReportGenerator
-from ai.quantum_optimization.classical_baselines import ClassicalBaselines
 
 class ControlOrchestrator:
     def __init__(self):

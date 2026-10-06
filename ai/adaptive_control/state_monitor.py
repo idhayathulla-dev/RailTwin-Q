@@ -1,6 +1,3 @@
-import json
-import os
-
 class StateMonitor:
     @staticmethod
     def observe(network, active_events, tick, current_intervention_plan) -> dict:

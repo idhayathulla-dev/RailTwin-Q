@@ -3,7 +3,6 @@ import json
 import time
 from datetime import datetime, timezone
 import pandas as pd
-import numpy as np
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import JSONResponse
 from services.data_loader import DataLoader
@@ -14,7 +13,6 @@ from services.event_system import SignalFailureEvent, HeavyRainEvent
 from services.frontend_generator import FrontendGenerator
 from services.telemetry_ws import (
     TelemetryConnectionManager,
-    build_telemetry_payload,
     load_latest_telemetry,
 )
 

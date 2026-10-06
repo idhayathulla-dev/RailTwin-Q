@@ -1,5 +1,3 @@
-import numpy as np
-
 class StabilityManager:
     @staticmethod
     def inject_switching_penalties(Q: dict, current_candidates: dict, previous_solution: list, previous_candidates: dict, p_switch: float = 0.15) -> dict:
