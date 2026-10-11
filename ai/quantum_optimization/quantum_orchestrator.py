@@ -13,17 +13,19 @@ from ai.quantum_optimization.simulator_validator import SimulatorValidator
 from ai.quantum_optimization.explainability import OptimizationExplainer
 
 class QuantumOrchestrator:
-    def __init__(self, data_dir="datasets", reports_dir="reports", reps=2, shots=1024, seed=42):
+    def __init__(self, data_dir="datasets", reports_dir="reports", reps=2, shots=1024, seed=42, device="auto"):
         self.data_dir = data_dir
         self.reports_dir = reports_dir
         self.reps = reps
         self.shots = shots
         self.seed = seed
+        self.device = device
         os.makedirs(self.data_dir, exist_ok=True)
         os.makedirs(self.reports_dir, exist_ok=True)
 
     def optimize_network(self, network, active_events: list, tick: int, baseline_recovery_time: int, 
-                         previous_solution=None, previous_candidates=None, p_switch=0.15, mode="AER") -> dict:
+                         previous_solution=None, previous_candidates=None, p_switch=0.15, mode="AER",
+                         device=None) -> dict:
         """
         Coordinates Layer 5 optimization, Qiskit Aer circuit execution, solver comparisons,
         ablation tracking, action decoding, Digital Twin counterfactual re-simulation, and report generation.
@@ -71,12 +73,13 @@ class QuantumOrchestrator:
             qubo_matrix = StabilityManager.inject_switching_penalties(qubo_matrix, reduced_vars, previous_solution, previous_candidates, p_switch)
 
         # 5. Run Solver Suite Benchmark
+        target_device = device if device is not None else self.device
         bench = OptimizationBenchmark.run_benchmark(
             num_vars, qubo_matrix, reduced_vars, search_space["cost_vectors"],
             search_space["constraints"], search_space["dependencies"],
             linear_costs=linear_costs, penalty_strength=dynamic_penalty,
             qaoa_reps=self.reps, qaoa_shots=self.shots, seed=self.seed,
-            initial_state=initial_state, mode=mode
+            initial_state=initial_state, mode=mode, device=target_device
         )
 
         solver_comparison = bench["comparison"]

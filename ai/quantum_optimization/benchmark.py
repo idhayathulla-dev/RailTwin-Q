@@ -9,7 +9,8 @@ class OptimizationBenchmark:
     @staticmethod
     def run_benchmark(num_vars: int, qubo_matrix: dict, reduced_vars: dict, cost_vectors: list, 
                       constraints: dict, dependencies: dict, linear_costs: dict, penalty_strength: float = 100.0, 
-                      qaoa_reps=2, qaoa_shots=1024, seed=42, initial_state=None, mode="AER") -> dict:
+                      qaoa_reps=2, qaoa_shots=1024, seed=42, initial_state=None, mode="AER",
+                      device="auto") -> dict:
         """
         Runs solver suite on the EXACT SAME QUBO matrix instance:
         1. Exact (Ground Truth reference optimum for N <= 20)
@@ -116,8 +117,8 @@ class OptimizationBenchmark:
         }
 
         # 5. Qiskit Aer QAOA (Raw)
-        qaoa_solver = QAOAOptimizer(reps=qaoa_reps, shots=qaoa_shots, seed=seed)
-        qaoa_res = qaoa_solver.solve(num_vars, qubo_matrix, mode=mode, initial_state=initial_state)
+        qaoa_solver = QAOAOptimizer(reps=qaoa_reps, shots=qaoa_shots, seed=seed, device=device)
+        qaoa_res = qaoa_solver.solve(num_vars, qubo_matrix, mode=mode, initial_state=initial_state, device=device)
         bit_qaoa = qaoa_res["bitstring"]
         energy_qaoa = qaoa_res["energy"]
         time_qaoa = qaoa_res["runtime_seconds"]
@@ -129,6 +130,9 @@ class OptimizationBenchmark:
             "requested_mode": qaoa_res.get("requested_mode", mode),
             "actual_mode": qaoa_res.get("actual_mode", mode),
             "fallback_used": qaoa_res.get("fallback_used", False),
+            "requested_device": qaoa_res.get("requested_device", device),
+            "selected_device": qaoa_res.get("selected_device", "CPU"),
+            "device_fallback_used": qaoa_res.get("device_fallback_used", False),
             "backend": qaoa_res["backend"],
             "bitstring": bit_qaoa,
             "energy": round(energy_qaoa, 4),
