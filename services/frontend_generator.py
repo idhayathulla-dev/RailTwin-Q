@@ -1835,47 +1835,47 @@ x4   0.00  0.00  0.00 -0.12</pre>
                     }}
 
                     const congPill = st.congestion >= 75 ? '<span class="pill-status pill-high">HIGH</span>' : (st.congestion >= 45 ? '<span class="pill-status pill-medium">MEDIUM</span>' : '<span class="pill-status pill-low">LOW</span>');
-                    const activeDisPill = activeDis === "Nominal" ? '<span class="pill-status pill-nominal">NOMINAL</span>' : `<span class="pill-status pill-high">\${activeDis}</span>`;
+                    const activeDisPill = activeDis === "Nominal" ? '<span class="pill-status pill-nominal">NOMINAL</span>' : `<span class="pill-status pill-high">${{activeDis}}</span>`;
                     
                     container.innerHTML = `
                         <div style="font-weight: 700; font-size: 12px; letter-spacing: 0.05em; margin-bottom: 4px; color: #0f172a; text-transform: uppercase;">STATION DETAILS</div>
-                        <div style="font-size: 12px; margin-bottom: 16px; color: #64748b;">Station: \${st.name} | ID: \${st.id}</div>
+                        <div style="font-size: 12px; margin-bottom: 16px; color: #64748b;">Station: ${{st.name}} | ID: ${{st.id}}</div>
                         
                         <div style="border-bottom: 1px solid #f1f5f9; padding: 8px 0;">
                             <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:6px; color:#64748b;">
                                 <span>Platform Capacity:</span>
-                                <strong style="color:#0f172a;">\${platPct}%</strong>
+                                <strong style="color:#0f172a;">${{platPct}}%</strong>
                             </div>
                             <div style="height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden;">
-                                <div style="height: 100%; width: \${platPct}%; background: #f97316; border-radius: 999px;"></div>
+                                <div style="height: 100%; width: ${{platPct}}%; background: #f97316; border-radius: 999px;"></div>
                             </div>
                         </div>
                         
                         <div style="font-size:12px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding: 8px 0; color:#64748b;">
                             <span>Current Trains:</span>
-                            <strong style="color:#0f172a; font-family: monospace; font-size: 13px;">\${st.platforms_occupied}</strong>
+                            <strong style="color:#0f172a; font-family: monospace; font-size: 13px;">${{st.platforms_occupied}}</strong>
                         </div>
                         
                         <div style="border-bottom: 1px solid #f1f5f9; padding: 8px 0;">
                             <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; margin-bottom:6px; color:#64748b;">
                                 <span>Predicted Congestion:</span>
-                                <span>\${congPill}</span>
+                                <span>${{congPill}}</span>
                             </div>
                             <div style="height: 6px; border-radius: 999px; background: #e2e8f0; overflow: hidden;">
-                                <div style="height: 100%; width: \subst_congestion%; background: #f97316; border-radius: 999px;"></div>
+                                <div style="height: 100%; width: ${{st.congestion}}%; background: #f97316; border-radius: 999px;"></div>
                             </div>
                         </div>
                         
                         <div style="font-size:12px; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid #f1f5f9; padding: 8px 0; color:#64748b;">
                             <span>Predicted Delay +30m:</span>
-                            <strong style="color:#0f172a; font-family: monospace; font-size: 13px;">+\${(st.congestion * 0.22).toFixed(1)} min</strong>
+                            <strong style="color:#0f172a; font-family: monospace; font-size: 13px;">+${{(st.congestion * 0.22).toFixed(1)}} min</strong>
                         </div>
                         
                         <div style="font-size:12px; display:flex; justify-content:space-between; align-items:center; color:#64748b; padding-top:8px;">
                             <span>Active Disruption:</span>
-                            <span>\${activeDisPill}</span>
+                            <span>${{activeDisPill}}</span>
                         </div>
-                    `.replace('subst_congestion', '${st.congestion}');
+                    `;
                 }}
             }} else if (selected_train_no) {{
                 const t = (current_state.trains||[]).find(tr => tr.train_no === selected_train_no);
@@ -1891,45 +1891,45 @@ x4   0.00  0.00  0.00 -0.12</pre>
 
                     const speedColor = curSpeed < baseSpeed ? "#f97316" : "#10b981";
                     const statusPill = t.delay > 10 ? '<span class="pill-status pill-high">AT RISK</span>' : '<span class="pill-status pill-nominal">NORMAL</span>';
-                    const actionPill = action === "NOMINAL" ? '<span class="pill-status pill-nominal">NOMINAL</span>' : `<span class="pill-status pill-medium">\${action}</span>`;
+                    const actionPill = action === "NOMINAL" ? '<span class="pill-status pill-nominal">NOMINAL</span>' : `<span class="pill-status pill-medium">${{action}}</span>`;
 
                     container.innerHTML = `
                         <div style="font-weight: 700; font-size: 12px; letter-spacing: 0.05em; margin-bottom: 4px; color: #0f172a; text-transform: uppercase;">TRAIN DETAILS</div>
-                        <div style="font-size: 12px; margin-bottom: 16px; color: #64748b;">Train T\${t.train_no} | \subst_tname</div>
+                        <div style="font-size: 12px; margin-bottom: 16px; color: #64748b;">Train T${{t.train_no}} | ${{t.name}}</div>
                         
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Current Speed:</span>
-                            <strong style="color:\${speedColor}; font-family: monospace; font-size:13px;">\${curSpeed} km/h</strong>
+                            <strong style="color:${{speedColor}}; font-family: monospace; font-size:13px;">${{curSpeed}} km/h</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Base Speed:</span>
-                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">\${baseSpeed} km/h</strong>
+                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">${{baseSpeed}} km/h</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Current Delay:</span>
-                            <strong style="color:#ef4444; font-family: monospace; font-size:13px;">+\${t.delay.toFixed(1)} min</strong>
+                            <strong style="color:#ef4444; font-family: monospace; font-size:13px;">+${{t.delay.toFixed(1)}} min</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Predicted Delay +15m:</span>
-                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">+\${t.predicted_delay_15.toFixed(1)} min</strong>
+                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">+${{t.predicted_delay_15.toFixed(1)}} min</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Predicted Delay +30m:</span>
-                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">+\${t.predicted_delay_30.toFixed(1)} min</strong>
+                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">+${{t.predicted_delay_30.toFixed(1)}} min</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Predicted Delay +60m:</span>
-                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">+\subst_pred60 min</strong>
+                            <strong style="color:#0f172a; font-family: monospace; font-size:13px;">+${{t.predicted_delay_60.toFixed(1)}} min</strong>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; border-bottom:1px dashed #e2e8f0; padding-bottom:8px; margin-bottom:8px; color:#64748b;">
                             <span>Current Action:</span>
-                            <span>\${actionPill}</span>
+                            <span>${{actionPill}}</span>
                         </div>
                         <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; color:#64748b; padding-top:2px;">
                             <span>Status:</span>
-                            <span>\${statusPill}</span>
+                            <span>${{statusPill}}</span>
                         </div>
-                    `.replace('subst_tname', '${t.name}').replace('subst_pred60', '${t.predicted_delay_60.toFixed(1)}');
+                    `;
                 }}
             }}
         }}
@@ -2988,7 +2988,7 @@ x4   0.00  0.00  0.00 -0.12</pre>
             const min = slider.min ? parseInt(slider.min) : 0;
             const max = slider.max ? parseInt(slider.max) : 120;
             const pct = ((val - min) / (max - min)) * 100;
-            slider.style.background = `linear-gradient(to right, #f97316 0%, #f97316 \${pct}%, #e2e8f0 \${pct}%, #e2e8f0 100%)`;
+            slider.style.background = `linear-gradient(to right, #f97316 0%, #f97316 ${{pct}}%, #e2e8f0 ${{pct}}%, #e2e8f0 100%)`;
         }}
 
         if (slider) {{
@@ -2997,7 +2997,7 @@ x4   0.00  0.00  0.00 -0.12</pre>
                 const snap = SIMULATION_HISTORY.find(h => h.tick === tick) || SIMULATION_HISTORY[SIMULATION_HISTORY.length - 1];
                 if (snap) {{
                     updateDashboard(snap);
-                    document.getElementById("scenario-current-tick-lbl").innerText = `Current Tick: \${tick} min (\${snap.sim_time_str})`;
+                    document.getElementById("scenario-current-tick-lbl").innerText = `Current Tick: ${{tick}} min (${{snap.sim_time_str}})`;
                 }}
                 updateSliderFill();
             }});
@@ -3014,7 +3014,7 @@ x4   0.00  0.00  0.00 -0.12</pre>
             slider.max = SIMULATION_HISTORY.length > 0 ? SIMULATION_HISTORY.length - 1 : 120;
             slider.value = EMBEDDED_STATE.tick;
             updateSliderFill();
-            document.getElementById("scenario-current-tick-lbl").innerText = `Current Tick: \${slider.value} min (\${EMBEDDED_STATE.sim_time_str})`;
+            document.getElementById("scenario-current-tick-lbl").innerText = `Current Tick: ${{slider.value}} min (${{EMBEDDED_STATE.sim_time_str}})`;
         }}
         
         // Persist scroll position across refreshes
