@@ -2,16 +2,18 @@ import time
 import numpy as np
 from scipy.optimize import minimize
 from ai.quantum_optimization.qubo_builder import QUBOBuilder
+from ai.quantum_optimization.backend_selector import _normalize_device, select_aer_backend
 
 class QAOAOptimizer:
-    def __init__(self, reps=2, shots=1024, seed=42):
+    def __init__(self, reps=2, shots=1024, seed=42, device="auto"):
         self.reps = reps
         self.shots = shots
         self.seed = seed
+        self.device = _normalize_device(device)
 
     def solve(self, num_vars: int, qubo_matrix: dict, method="COBYLA", n_starts=3, 
               mode="AER", depolarizing_noise=0.0, bit_flip_noise=0.0, readout_noise=0.0, 
-              initial_state=None) -> dict:
+              initial_state=None, device=None) -> dict:
         """
         Executes QAOA supporting:
         1. Mode = "AER": Verifiable Qiskit Aer Quantum Circuit Simulation
@@ -55,12 +57,13 @@ class QAOAOptimizer:
             }
 
         # 3. Handle Qiskit Aer Mode
+        target_device = _normalize_device(device if device is not None else self.device)
         if mode_upper == "AER":
             try:
                 res = self.solve_qiskit_qaoa(
                     num_vars, qubo_matrix, p=self.reps, shots=self.shots,
                     seed=self.seed, method=method, n_starts=n_starts,
-                    initial_state=initial_state
+                    initial_state=initial_state, device=target_device
                 )
                 res["requested_mode"] = "AER"
                 res["actual_mode"] = "AER"
@@ -95,20 +98,21 @@ class QAOAOptimizer:
         return res_numpy
 
     def solve_qiskit_qaoa(self, num_vars: int, qubo_matrix: dict, p=2, shots=1024, 
-                          seed=42, method="COBYLA", n_starts=3, initial_state=None) -> dict:
+                          seed=42, method="COBYLA", n_starts=3, initial_state=None,
+                          device="auto") -> dict:
         """
         Constructs and executes a genuine Qiskit QAOA quantum circuit using Qiskit Aer.
         Tracks circuit depth, gate counts, optimizer iterations, sampling times, and exact energy values.
         """
         start_time = time.time()
         from qiskit.circuit import QuantumCircuit, ParameterVector
-        from qiskit_aer import AerSimulator
 
         # Convert QUBO to Ising Hamiltonian & validate constant offset
         hamiltonian, offset, h_linear, J_quadratic, meta = QUBOBuilder.qubo_to_ising(num_vars, qubo_matrix)
 
-        # Instantiate Qiskit Aer Simulator
-        sim = AerSimulator(seed_simulator=seed)
+        # Dynamically select Qiskit Aer backend (auto / cpu / gpu with CPU fallback)
+        backend_info = select_aer_backend(device=device, seed=seed)
+        sim = backend_info["simulator"]
 
         # Build Parameterized QAOA QuantumCircuit
         gammas = ParameterVector('gamma', p)
@@ -269,6 +273,10 @@ class QAOAOptimizer:
             "status": "SUCCESS",
             "framework": "Qiskit",
             "backend": "AerSimulator",
+            "requested_device": backend_info["requested_device"],
+            "selected_device": backend_info["selected_device"],
+            "device_fallback_used": backend_info["fallback_used"],
+            "device_fallback_reason": backend_info["fallback_reason"],
             "qubits": num_vars,
             "qaoa_depth": p,
             "circuit_depth": circuit_depth,
