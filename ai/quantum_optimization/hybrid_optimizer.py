@@ -1,11 +1,108 @@
-import time
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from functools import partial
 import math
+import os
 import random
+import time
+from typing import Dict, List, Optional, Sequence, Tuple
 from ai.quantum_optimization.classical_baselines import ClassicalBaselines
+
+
+def _eval_single_candidate(candidate: Sequence[int], qubo_matrix: dict) -> float:
+    """Top-level picklable helper for evaluating a single candidate bitstring."""
+    return ClassicalBaselines.evaluate_qubo(candidate, qubo_matrix)
+
 
 class HybridOptimizer:
     @staticmethod
-    def solve_hybrid(num_vars: int, qubo_matrix: dict, qaoa_result: dict) -> dict:
+    def evaluate_candidates(
+        candidates: List[List[int]],
+        qubo_matrix: dict,
+        parallel: bool = True,
+        max_workers: Optional[int] = None,
+        parallel_threshold: int = 32,
+        use_processes: bool = False,
+    ) -> List[float]:
+        """
+        Evaluate QUBO energies for a batch of candidate bitstrings in deterministic order.
+        Uses concurrent execution when parallel=True and batch size >= parallel_threshold.
+        """
+        if not candidates:
+            return []
+
+        workers = max_workers if max_workers is not None else min(os.cpu_count() or 2, 8)
+        if not parallel or workers <= 1 or len(candidates) < parallel_threshold:
+            return [ClassicalBaselines.evaluate_qubo(c, qubo_matrix) for c in candidates]
+
+        eval_fn = partial(_eval_single_candidate, qubo_matrix=qubo_matrix)
+        executor_cls = ProcessPoolExecutor if use_processes else ThreadPoolExecutor
+        with executor_cls(max_workers=workers) as executor:
+            return list(executor.map(eval_fn, candidates))
+
+    @staticmethod
+    def _select_best(
+        candidates: List[List[int]],
+        energies: List[float],
+        best_candidate: List[int],
+        best_energy: float,
+    ) -> Tuple[List[int], float]:
+        """Select the lowest-energy candidate preserving sequential tie-breaking order."""
+        for candidate, energy in zip(candidates, energies):
+            if energy < best_energy:
+                best_candidate = list(candidate)
+                best_energy = energy
+        return best_candidate, best_energy
+
+    @staticmethod
+    def benchmark_candidate_evaluation(
+        num_vars: int = 10,
+        num_candidates: int = 200,
+        max_workers: int = 4,
+        seed: int = 42,
+    ) -> Dict[str, float]:
+        """Compare sequential vs parallel candidate evaluation latency and verify equivalence."""
+        rng = random.Random(seed)
+        qubo_matrix = {
+            (i, j): rng.uniform(-2.0, 2.0)
+            for i in range(num_vars)
+            for j in range(i, num_vars)
+        }
+        candidates = [[rng.randint(0, 1) for _ in range(num_vars)] for _ in range(num_candidates)]
+
+        t0 = time.perf_counter()
+        seq_energies = HybridOptimizer.evaluate_candidates(candidates, qubo_matrix, parallel=False)
+        seq_time = time.perf_counter() - t0
+
+        t1 = time.perf_counter()
+        par_energies = HybridOptimizer.evaluate_candidates(
+            candidates,
+            qubo_matrix,
+            parallel=True,
+            max_workers=max_workers,
+            parallel_threshold=1,
+        )
+        par_time = time.perf_counter() - t1
+
+        if seq_energies != par_energies:
+            raise AssertionError("Parallel candidate evaluation diverged from sequential results.")
+
+        return {
+            "num_candidates": num_candidates,
+            "sequential_seconds": round(seq_time, 6),
+            "parallel_seconds": round(par_time, 6),
+            "max_workers": max_workers,
+        }
+
+    @staticmethod
+    def solve_hybrid(
+        num_vars: int,
+        qubo_matrix: dict,
+        qaoa_result: dict,
+        parallel: bool = True,
+        max_workers: Optional[int] = None,
+        parallel_threshold: int = 32,
+        use_processes: bool = False,
+    ) -> dict:
         """
         Executes an advanced 8-stage Hybrid QAOA refinement pipeline:
         1. Top-K bitstrings extraction from Qiskit Aer QAOA
@@ -52,13 +149,18 @@ class HybridOptimizer:
 
         # 3. Evaluate deduplicated Top-K candidates
         best_candidate = list(unique_candidates[0])
-        best_energy = ClassicalBaselines.evaluate_qubo(best_candidate, qubo_matrix)
-
-        for c in unique_candidates[1:]:
-            energy = ClassicalBaselines.evaluate_qubo(c, qubo_matrix)
-            if energy < best_energy:
-                best_candidate = list(c)
-                best_energy = energy
+        top_k_energies = HybridOptimizer.evaluate_candidates(
+            unique_candidates,
+            qubo_matrix,
+            parallel=parallel,
+            max_workers=max_workers,
+            parallel_threshold=parallel_threshold,
+            use_processes=use_processes,
+        )
+        best_energy = top_k_energies[0]
+        best_candidate, best_energy = HybridOptimizer._select_best(
+            unique_candidates[1:], top_k_energies[1:], best_candidate, best_energy
+        )
 
         stage2_energy = best_energy
         ablation_stages.append({
@@ -71,6 +173,7 @@ class HybridOptimizer:
         # 4. Stage 4: 1-bit neighborhood search
         explored = set(tuple(c) for c in unique_candidates)
         pool = list(unique_candidates)
+        one_bit_neighbors = []
 
         for c in pool:
             for idx in range(num_vars):
@@ -79,10 +182,19 @@ class HybridOptimizer:
                 tup = tuple(neighbor)
                 if tup not in explored:
                     explored.add(tup)
-                    energy = ClassicalBaselines.evaluate_qubo(neighbor, qubo_matrix)
-                    if energy < best_energy:
-                        best_candidate = list(neighbor)
-                        best_energy = energy
+                    one_bit_neighbors.append(neighbor)
+
+        one_bit_energies = HybridOptimizer.evaluate_candidates(
+            one_bit_neighbors,
+            qubo_matrix,
+            parallel=parallel,
+            max_workers=max_workers,
+            parallel_threshold=parallel_threshold,
+            use_processes=use_processes,
+        )
+        best_candidate, best_energy = HybridOptimizer._select_best(
+            one_bit_neighbors, one_bit_energies, best_candidate, best_energy
+        )
 
         stage3_energy = best_energy
         ablation_stages.append({
@@ -93,6 +205,7 @@ class HybridOptimizer:
         })
 
         # 5. Stage 5: 2-bit neighborhood search
+        two_bit_neighbors = []
         for c in pool:
             for idx1 in range(num_vars):
                 for idx2 in range(idx1 + 1, num_vars):
@@ -102,10 +215,19 @@ class HybridOptimizer:
                     tup = tuple(neighbor)
                     if tup not in explored:
                         explored.add(tup)
-                        energy = ClassicalBaselines.evaluate_qubo(neighbor, qubo_matrix)
-                        if energy < best_energy:
-                            best_candidate = list(neighbor)
-                            best_energy = energy
+                        two_bit_neighbors.append(neighbor)
+
+        two_bit_energies = HybridOptimizer.evaluate_candidates(
+            two_bit_neighbors,
+            qubo_matrix,
+            parallel=parallel,
+            max_workers=max_workers,
+            parallel_threshold=parallel_threshold,
+            use_processes=use_processes,
+        )
+        best_candidate, best_energy = HybridOptimizer._select_best(
+            two_bit_neighbors, two_bit_energies, best_candidate, best_energy
+        )
 
         stage4_energy = best_energy
         ablation_stages.append({
