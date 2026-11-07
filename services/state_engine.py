@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from typing import Dict, List, Optional
 from models.railway_network import RailwayNetwork
 
 class StateEngine:
@@ -215,3 +217,152 @@ class StateEngine:
                 } for tr in network.tracks
             ]
         }
+
+    @staticmethod
+    def harmonize_speeds(
+        network: RailwayNetwork,
+        controller: Optional["AdaptiveSpeedHarmonizationController"] = None,
+        predicted_delays: Optional[Dict[int, float]] = None,
+        active_events: Optional[list] = None,
+        apply_to_trains: bool = False,
+    ) -> Dict[int, dict]:
+        """Compute (and optionally apply) closed-loop adaptive speed recommendations."""
+        ctrl = controller or AdaptiveSpeedHarmonizationController()
+        return ctrl.compute_recommendations(
+            network,
+            predicted_delays=predicted_delays,
+            active_events=active_events,
+            apply_to_trains=apply_to_trains,
+        )
+
+
+@dataclass
+class SpeedHarmonizationConfig:
+    """Configurable control parameters for closed-loop adaptive speed harmonization."""
+
+    min_safe_speed_kmh: float = 25.0
+    max_speed_ceiling_kmh: float = 130.0
+    congestion_gain: float = 0.35
+    delay_recovery_gain: float = 0.25
+    feedback_smoothing: float = 0.4
+    max_step_delta_kmh: float = 15.0
+    congested_occupancy_threshold: float = 70.0
+
+
+class AdaptiveSpeedHarmonizationController:
+    """
+    Closed-loop feedback controller that harmonizes train speeds based on
+    track occupancy/constraints, station congestion, active disruptions, and predicted delays.
+    """
+
+    def __init__(self, config: Optional[SpeedHarmonizationConfig] = None) -> None:
+        self.config = config or SpeedHarmonizationConfig()
+        self._previous_recommendations: Dict[int, float] = {}
+        self._last_predicted_delays: Dict[int, float] = {}
+        self.feedback_history: List[dict] = []
+
+    def _event_speed_factor(self, train, active_events: Optional[list]) -> float:
+        """Return multiplicative speed limit factor [0.4, 1.0] due to active disruptions."""
+        if not active_events:
+            return 1.0
+        factor = 1.0
+        for ev in active_events:
+            if not getattr(ev, "active", True):
+                continue
+            ev_track = getattr(ev, "track_id", None)
+            ev_station = getattr(ev, "station_id", None)
+            if ev_track is not None and ev_track == train.current_track_id:
+                factor = min(factor, max(0.4, 1.0 - 0.35 * float(getattr(ev, "intensity", 1.0))))
+            elif ev_station is not None and ev_station == train.current_station_id:
+                factor = min(factor, 0.75)
+            elif ev_track is None and ev_station is None:
+                # Network-wide weather disruption (e.g., HeavyRainEvent)
+                factor = min(factor, 0.85)
+        return factor
+
+    def compute_recommendations(
+        self,
+        network: RailwayNetwork,
+        predicted_delays: Optional[Dict[int, float]] = None,
+        active_events: Optional[list] = None,
+        apply_to_trains: bool = False,
+    ) -> Dict[int, dict]:
+        """
+        Calculate adaptive speed recommendations per train and update closed-loop feedback state.
+        """
+        cfg = self.config
+        preds = predicted_delays or {}
+        recommendations: Dict[int, dict] = {}
+
+        for train in network.trains:
+            track = network.get_track_by_id(train.current_track_id) if train.current_track_id is not None else None
+            station = network.get_station_by_id(train.current_station_id) if train.current_station_id is not None else None
+
+            if track and getattr(track, "blocked", False):
+                rec_speed = 0.0
+                upper_limit = 0.0
+                lower_limit = 0.0
+                reason = "Track blocked: emergency halt"
+            else:
+                track_limit = float(track.max_speed) if track else cfg.max_speed_ceiling_kmh
+                train_max = float(getattr(train, "max_speed", cfg.max_speed_ceiling_kmh))
+                base_speed = float(getattr(train, "base_speed", train_max))
+
+                upper_limit = min(train_max, track_limit, cfg.max_speed_ceiling_kmh)
+                lower_limit = min(cfg.min_safe_speed_kmh, upper_limit)
+
+                track_occ = float(track.occupancy_percent) if track else 0.0
+                station_cong = float(station.station_congestion_score) if station else 0.0
+                congestion_ratio = min(1.0, max(track_occ, station_cong) / 100.0)
+
+                pred_delay = float(preds.get(train.train_no, train.delay))
+                prev_pred = self._last_predicted_delays.get(train.train_no, pred_delay)
+                delay_trend = pred_delay - prev_pred
+
+                # Reduce speed proportionally under congestion; allow gentle recovery if uncongested and delay rising
+                congestion_penalty = cfg.congestion_gain * congestion_ratio * base_speed
+                recovery_boost = 0.0
+                if track_occ < cfg.congested_occupancy_threshold and pred_delay > 0:
+                    recovery_boost = cfg.delay_recovery_gain * min(pred_delay + max(0.0, delay_trend), 20.0)
+
+                event_factor = self._event_speed_factor(train, active_events)
+                raw_target = (base_speed - congestion_penalty + recovery_boost) * event_factor
+                raw_target = max(lower_limit, min(upper_limit, raw_target))
+
+                # Closed-loop EMA feedback against previous recommendation and ramp-rate clamping
+                prev_rec = self._previous_recommendations.get(train.train_no, float(getattr(train, "speed", raw_target)) or raw_target)
+                smoothed = (1.0 - cfg.feedback_smoothing) * prev_rec + cfg.feedback_smoothing * raw_target
+
+                delta = smoothed - prev_rec
+                if abs(delta) > cfg.max_step_delta_kmh:
+                    smoothed = prev_rec + (cfg.max_step_delta_kmh if delta > 0 else -cfg.max_step_delta_kmh)
+
+                rec_speed = round(max(lower_limit, min(upper_limit, smoothed)), 2)
+                reason = (
+                    f"occ={track_occ:.1f}%, cong={station_cong:.1f}%, "
+                    f"pred_delay={pred_delay:.1f}m, factor={event_factor:.2f}"
+                )
+
+                self._last_predicted_delays[train.train_no] = pred_delay
+
+            self._previous_recommendations[train.train_no] = rec_speed
+            if apply_to_trains and getattr(train, "status", None) == "MOVING":
+                train.speed = rec_speed
+
+            recommendations[train.train_no] = {
+                "train_no": train.train_no,
+                "recommended_speed": rec_speed,
+                "previous_speed": getattr(train, "speed", 0.0),
+                "min_safe_speed": lower_limit,
+                "max_allowed_speed": upper_limit,
+                "reason": reason,
+            }
+
+        self.feedback_history.append({
+            "num_trains": len(recommendations),
+            "avg_recommended_speed": round(
+                sum(r["recommended_speed"] for r in recommendations.values()) / max(1, len(recommendations)),
+                2,
+            ),
+        })
+        return recommendations
