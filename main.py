@@ -4,7 +4,7 @@ import time
 from datetime import datetime, timezone
 import pandas as pd
 import numpy as np
-from fastapi import FastAPI, status
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, status
 from fastapi.responses import JSONResponse
 from services.data_loader import DataLoader
 from services.graph_builder import GraphBuilder
@@ -12,6 +12,11 @@ from services.state_engine import StateEngine
 from services.movement_engine import MovementEngine
 from services.event_system import SignalFailureEvent, HeavyRainEvent
 from services.frontend_generator import FrontendGenerator
+from services.telemetry_ws import (
+    TelemetryConnectionManager,
+    build_telemetry_payload,
+    load_latest_telemetry,
+)
 
 API_VERSION = "1.0.0"
 
@@ -21,6 +26,7 @@ DEFAULT_MODEL_REGISTRIES = {
 }
 
 app = FastAPI(title="RailTwin-Q API", version=API_VERSION)
+telemetry_manager = TelemetryConnectionManager()
 
 
 def _inspect_model_registry(registry_path: str) -> dict:
@@ -168,6 +174,32 @@ def health_check() -> JSONResponse:
         "quantum_solver": quantum_status,
     }
     return JSONResponse(content=payload, status_code=http_status)
+
+
+@app.websocket("/ws/telemetry")
+async def websocket_telemetry(websocket: WebSocket) -> None:
+    """Stream real-time railway telemetry updates to connected WebSocket clients."""
+    await telemetry_manager.connect(websocket)
+    try:
+        initial = telemetry_manager.latest_state or load_latest_telemetry()
+        if initial is not None:
+            await websocket.send_json(initial)
+
+        while True:
+            message = await websocket.receive_text()
+            cmd = message.strip().lower()
+            if cmd == "ping":
+                await websocket.send_json({"type": "pong"})
+            elif cmd == "refresh":
+                latest = telemetry_manager.latest_state or load_latest_telemetry()
+                if latest is not None:
+                    await websocket.send_json(latest)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+    finally:
+        telemetry_manager.disconnect(websocket)
 
 def format_time(minutes):
     hrs = (8 + (minutes // 60)) % 24
