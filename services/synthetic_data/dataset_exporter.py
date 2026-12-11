@@ -31,11 +31,22 @@ def format_time(minutes):
 
 class DatasetExporter:
     @staticmethod
-    def run_pipeline(num_scenarios=50, ticks_per_scenario=180, output_dir="datasets"):
+    def run_pipeline(
+        num_scenarios=50,
+        ticks_per_scenario=180,
+        output_dir="datasets",
+        seed=None,
+        data_dir="data",
+        day_types=None,
+    ):
         print("\n" + "=" * 60)
         print("    RAILTWIN-Q: MODULAR SYNTHETIC DATA GENERATION PIPELINE")
         print("=" * 60)
 
+        if seed is not None:
+            random.seed(seed)
+
+        allowed_day_types = day_types or ["WEEKDAY", "WEEKEND", "FESTIVAL"]
         os.makedirs(output_dir, exist_ok=True)
 
         all_trains_data = []
@@ -50,10 +61,10 @@ class DatasetExporter:
                 print(f" -> Running Scenario {sc}/{num_scenarios}...")
 
             # 1. Generate scenario profile
-            day_type = random.choice(["WEEKDAY", "WEEKEND", "FESTIVAL"])
+            day_type = random.choice(allowed_day_types)
             
             # Load basic network
-            network = DataLoader.load_network("data")
+            network = DataLoader.load_network(data_dir)
             
             # Setup dynamic graph for centralities
             graph = GraphBuilder.build_graph(network)
