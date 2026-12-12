@@ -1,14 +1,173 @@
 import os
 import json
 import time
+from datetime import datetime, timezone
 import pandas as pd
 import numpy as np
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
 from services.data_loader import DataLoader
 from services.graph_builder import GraphBuilder
 from services.state_engine import StateEngine
 from services.movement_engine import MovementEngine
 from services.event_system import SignalFailureEvent, HeavyRainEvent
 from services.frontend_generator import FrontendGenerator
+
+API_VERSION = "1.0.0"
+
+DEFAULT_MODEL_REGISTRIES = {
+    "delay_predictor": os.path.join("models", "delay_predictor", "model_registry.json"),
+    "congestion_predictor": os.path.join("models", "congestion_predictor", "model_registry.json"),
+}
+
+app = FastAPI(title="RailTwin-Q API", version=API_VERSION)
+
+
+def _inspect_model_registry(registry_path: str) -> dict:
+    """Inspect a single ML model registry JSON file and return its status."""
+    if not os.path.exists(registry_path):
+        return {
+            "status": "unavailable",
+            "registry_path": registry_path,
+            "model_count": 0,
+            "models": [],
+            "reason": "Registry file not found",
+        }
+    try:
+        with open(registry_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {
+                "status": "unavailable",
+                "registry_path": registry_path,
+                "model_count": 0,
+                "models": [],
+                "reason": "Invalid registry format",
+            }
+        models = list(data.keys())
+        return {
+            "status": "available" if models else "unavailable",
+            "registry_path": registry_path,
+            "model_count": len(models),
+            "models": models,
+        }
+    except Exception as ex:
+        return {
+            "status": "unavailable",
+            "registry_path": registry_path,
+            "model_count": 0,
+            "models": [],
+            "reason": str(ex),
+        }
+
+
+def _check_ml_models(registries: dict = None) -> dict:
+    """Check availability of all registered ML model registries."""
+    target_registries = registries if registries is not None else DEFAULT_MODEL_REGISTRIES
+    results = {name: _inspect_model_registry(path) for name, path in target_registries.items()}
+    available_count = sum(1 for info in results.values() if info["status"] == "available")
+
+    if available_count == len(results) and len(results) > 0:
+        overall = "available"
+    elif available_count > 0:
+        overall = "degraded"
+    else:
+        overall = "unavailable"
+
+    return {
+        "status": overall,
+        "registries": results,
+    }
+
+
+def _check_quantum_solver() -> dict:
+    """Check initialization and backend availability of quantum solver components."""
+    import importlib.metadata
+    import importlib.util
+
+    components = {}
+    aer_available = False
+
+    if importlib.util.find_spec("qiskit") is not None:
+        try:
+            qiskit_version = importlib.metadata.version("qiskit")
+        except Exception:
+            qiskit_version = "unknown"
+        components["qiskit"] = {"status": "available", "version": qiskit_version}
+    else:
+        components["qiskit"] = {"status": "unavailable", "reason": "qiskit package not found"}
+
+    if importlib.util.find_spec("qiskit_aer") is not None:
+        try:
+            aer_version = importlib.metadata.version("qiskit_aer")
+        except Exception:
+            aer_version = "unknown"
+        aer_available = True
+        components["qiskit_aer"] = {"status": "available", "version": aer_version}
+    else:
+        components["qiskit_aer"] = {"status": "unavailable", "reason": "qiskit_aer package not found"}
+
+    qaoa_ready = False
+    try:
+        from ai.quantum_optimization.qaoa_optimizer import QAOAOptimizer
+        QAOAOptimizer()
+        qaoa_ready = True
+        components["qaoa_optimizer"] = {"status": "initialized"}
+    except Exception as ex:
+        components["qaoa_optimizer"] = {"status": "unavailable", "reason": str(ex)}
+
+    orchestrator_ready = False
+    try:
+        from ai.quantum_optimization.quantum_orchestrator import QuantumOrchestrator
+        QuantumOrchestrator()
+        orchestrator_ready = True
+        components["quantum_orchestrator"] = {"status": "initialized"}
+    except Exception as ex:
+        components["quantum_orchestrator"] = {"status": "unavailable", "reason": str(ex)}
+
+    if qaoa_ready and orchestrator_ready and aer_available:
+        overall = "initialized"
+    elif qaoa_ready and orchestrator_ready:
+        overall = "degraded"
+    else:
+        overall = "unavailable"
+
+    return {
+        "status": overall,
+        "aer_available": aer_available,
+        "numpy_fallback_available": qaoa_ready,
+        "components": components,
+    }
+
+
+@app.get("/api/v1/health")
+def health_check() -> JSONResponse:
+    """Return system diagnostics for the RailTwin-Q API, ML models, and quantum solver."""
+    ml_status = _check_ml_models()
+    quantum_status = _check_quantum_solver()
+
+    if ml_status["status"] == "unavailable" and quantum_status["status"] == "unavailable":
+        overall_status = "unhealthy"
+        http_status = status.HTTP_503_SERVICE_UNAVAILABLE
+    elif ml_status["status"] == "available" and quantum_status["status"] == "initialized":
+        overall_status = "healthy"
+        http_status = status.HTTP_200_OK
+    else:
+        overall_status = "degraded"
+        http_status = status.HTTP_200_OK
+
+    payload = {
+        "status": overall_status,
+        "api_version": API_VERSION,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "server": {
+            "status": "up",
+            "service": "RailTwin-Q",
+        },
+        "ml_models": ml_status,
+        "quantum_solver": quantum_status,
+    }
+    return JSONResponse(content=payload, status_code=http_status)
 
 def format_time(minutes):
     hrs = (8 + (minutes // 60)) % 24
