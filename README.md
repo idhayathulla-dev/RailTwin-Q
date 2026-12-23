@@ -274,6 +274,56 @@ RailTwin-Q/
 
 ---
 
+## Synthetic Data Generation
+
+Run `generate_synthetic_data.py` with default parameters (no configuration file required):
+
+```bash
+python generate_synthetic_data.py
+```
+
+Pass an optional JSON configuration file with `--config` (or `-c`):
+
+```bash
+python generate_synthetic_data.py --config sim_config.json
+```
+
+Example `sim_config.json`:
+
+```json
+{
+  "num_scenarios": 100,
+  "ticks_per_scenario": 180,
+  "output_dir": "datasets",
+  "data_dir": "data",
+  "seed": 42,
+  "day_types": ["WEEKDAY", "WEEKEND", "FESTIVAL"]
+}
+```
+
+You can also override individual settings from the command line (CLI flags take precedence over JSON config values):
+
+```bash
+python generate_synthetic_data.py --config sim_config.json --num-scenarios 25 --ticks-per-scenario 90 --output-dir custom_datasets --seed 7
+```
+
+Legacy positional arguments remain supported:
+
+```bash
+python generate_synthetic_data.py 15 90
+```
+
+| Field | Type | Default | Description |
+|---|---|---|---|
+| `num_scenarios` | integer (`>= 1`) | `100` | Number of simulation scenarios to generate |
+| `ticks_per_scenario` | integer (`>= 1`) | `180` | Number of simulation ticks per scenario |
+| `output_dir` | non-empty string | `"datasets"` | Directory where generated CSV datasets are written |
+| `data_dir` | non-empty string | `"data"` | Directory containing input railway network data |
+| `seed` | integer or `null` | `null` | Optional random seed for reproducible generation |
+| `day_types` | non-empty list | `["WEEKDAY", "WEEKEND", "FESTIVAL"]` | Allowed values: `WEEKDAY`, `WEEKEND`, `FESTIVAL` |
+
+---
+
 ## Advantages
 
 - Integrates Digital Twin, AI, and optimization into one platform.
